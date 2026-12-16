@@ -1,0 +1,21 @@
+# Virtual environments & caches
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Local secrets & IDE config
+.env
+.idea/
+.vscode/
+
+# Local training data, artifacts & notebooks (mlruns is mounted at runtime)
+data/
+mlruns/
+models/
+training/
+tests/
