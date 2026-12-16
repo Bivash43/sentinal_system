@@ -8,6 +8,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Added `sentinal_ml/.dockerignore` to exclude local `.venv`, `.env`, training data, and artifacts from Docker build contexts.
+- Added `ruff` and `mypy` development tooling to `sentinal_ml/pyproject.toml`.
 - Added Liquibase changeset `004-outbox-reliability.yaml` evolving `outbox_events` with `status` (`PENDING`/`PROCESSED`/`FAILED`), `retry_count`, `last_error`, `processed_at`, and composite polling/cleanup indexes.
 - Added Micrometer counters (`sentinal.outbox.events.processed`, `sentinal.outbox.events.failed`) and hourly ShedLock-guarded JPQL bulk cleanup for aged processed outbox events.
 - Added unit tests (`OutboxSchedulerTest`, `TransactionProducerTest`) covering broker ACK confirmation, retry caps, missing transactions, timeout handling, and retention cleanup.
@@ -54,6 +56,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Dynamically integrated MLflow Model Registry via the inference worker (`predictor.py`) bypassing static binary file reads entirely.
 
 ### Changed
+- Migrated `sentinal_ml` Python dependency management and Docker builds from `pip`/`requirements.txt` to `uv` (`pyproject.toml` + `uv.lock`), pinning `setuptools<81` for `mlflow==2.10.2` compatibility.
+- Updated `README.md` with `uv` setup, `ruff`/`mypy` commands, Jaeger tracing details, outbox environment variables, and corrected Prometheus metric names.
 - Optimized `JwtService` by caching the HMAC `SecretKey` during initialization to eliminate repetitive Base64 decoding on every authenticated request.
 - Eliminated redundant database queries during user authentication and token refresh by implementing a custom `AppUserDetails` wrapper.
 - Optimized `RefreshTokenService` logout flow with a custom JPQL query to delete tokens by username, bypassing the need to fetch the `AppUser` entity.
@@ -74,6 +78,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Configured dynamic environment-based model staging (`MODEL_STAGE`) and decoupled hardcoded configurations.
 
 ### Fixed
+- Fixed Testcontainers compatibility with newer Docker Engine versions (API >= 1.40 / Docker 29+) in local runs and GitHub Actions CI by setting `api.version=1.44` in `src/test/resources/docker-java.properties`.
 - Fixed potential outbox message loss by making `TransactionProducer.sendForAnalysis` await Kafka broker acknowledgment (`acks=all` with bounded timeout) before `OutboxScheduler` marks events as `PROCESSED`.
 - Prevented unbounded outbox polling and poison-pill head-of-line blocking with bounded batch sizes, retry caps (`FAILED` terminal state), and a 2-minute ShedLock window.
 - Decoupled and conditionally disabled Spring scheduling in integration tests to prevent connection timeouts and JVM shutdown hangs.

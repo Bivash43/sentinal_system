@@ -3,18 +3,19 @@
 [![Java](https://img.shields.io/badge/Java-21-blue)](https://adoptium.net/)
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.x-6DB33F)](https://spring.io/projects/spring-boot)
 [![Python](https://img.shields.io/badge/Python-3.11-yellow)](https://www.python.org/)
+[![uv](https://img.shields.io/badge/uv-Python_Packaging-DE5FE9)](https://docs.astral.sh/uv/)
 [![Docker Compose](https://img.shields.io/badge/Docker_Compose-Local_Stack-2496ED)](https://www.docker.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 
-Portfolio project that simulates a real-world fraud detection pipeline using event-driven architecture: Spring Boot API + Kafka + Python ML worker + PostgreSQL + Redis + Prometheus/Grafana.
+Event-driven fraud detection pipeline built with a Spring Boot REST API, Apache Kafka, a Python XGBoost ML worker, PostgreSQL, Redis, MLflow, Prometheus/Grafana, and OpenTelemetry/Jaeger distributed tracing.
 
-## Portfolio Highlights
+## Key Capabilities
 
-- Built as a distributed system, not a monolith.
-- Uses asynchronous messaging for resilient fraud scoring.
-- Combines rule-based velocity checks with ML inference.
-- Includes observability with metrics and dashboards.
-- Designed to show backend engineering + MLOps fundamentals.
+- **Event-Driven Microservices:** Decouples fast HTTP transaction ingestion from asynchronous ML inference via Kafka (`32` partitions).
+- **Hybrid Fraud Detection:** Combines real-time Redis velocity rules (protected by a Resilience4j circuit breaker) with vectorized XGBoost scoring.
+- **Reliable Messaging:** Uses a Transactional Outbox with broker-confirmed Kafka publishing (`acks=all`), bounded batch polling, retry caps, ShedLock distributed locking, idempotent result consumption, and a Dead Letter Queue (`.DLT`).
+- **Security & RBAC:** Stateless JWT access tokens (`15m`), stateful rotating refresh tokens (`7d`), role-based access control, and structured 403 audit logging.
+- **Observability & MLOps:** End-to-end OpenTelemetry traces in Jaeger (across Java -> Kafka -> Python), Prometheus metrics + Grafana dashboards, and MLflow model registry integration.
 
 ## Table of Contents
 
@@ -25,6 +26,7 @@ Portfolio project that simulates a real-world fraud detection pipeline using eve
 - [API Examples](#api-examples)
 - [Manual Test Script](#manual-test-script)
 - [Configuration](#configuration)
+- [Continuous Integration & Testing](#continuous-integration--testing)
 - [Observability](#observability)
 - [Contributing](#contributing)
 - [Changelog](#changelog)
@@ -34,97 +36,119 @@ Portfolio project that simulates a real-world fraud detection pipeline using eve
 ## Architecture
 
 ```text
-Client -> Spring Boot API -> PostgreSQL (Liquibase managed)
-                     |
-                     v
-             Kafka (transactions - 32 partitions)
-                     |
-                     v
-       Python ML Worker (XGBoost Vectorized Batching)
-                     |
-                     v
-             Kafka (fraud_results - 32 partitions)
-                     |
-                     v
-         Spring Consumer -> PostgreSQL (APPROVED/FRAUD_FLAGGED)
+Client -> Spring Boot API -> Redis (Velocity Guard + Resilience4j Circuit Breaker)
+                 |
+                 v
+           PostgreSQL (Liquibase: transactions + outbox_events + shedlock)
+                 |
+                 v  [OutboxScheduler + ShedLock -> broker-ACK Kafka publish]
+           Kafka (transactions - 32 partitions)
+                 |
+                 v
+     Python ML Worker (XGBoost Vectorized Micro-Batching via MLflow)
+                 |
+                 v
+           Kafka (fraud_results - 32 partitions | fraud_results.DLT)
+                 |
+                 v
+       Spring Consumer -> PostgreSQL (APPROVED / FRAUD_FLAGGED)
 ```
 
 AuthN/AuthZ layer:
 
 ```text
-Client -> POST /api/auth/login -> JWT
+Client -> POST /api/auth/login -> JWT (15m) + Refresh Token (7d)
 Client + Bearer JWT -> protected APIs
-RBAC -> method + endpoint checks
-403 -> audit log + Prometheus counter
+RBAC -> endpoint + @PreAuthorize method checks
+403 -> SECURITY_AUDIT log + Prometheus counter
 ```
 
 ### Services
 
-- `sentinal_backend`: REST API, validation, velocity check (Redis), Kafka producer/consumer, Liquibase schema management, persistence. Includes Transactional Outbox Pattern, ShedLock distributed locking, and Dead Letter Queue (DLQ) implementation for exactly-once guarantees and resiliency.
-- `sentinal_ml`: Horizontally scalable Kafka worker that uses asynchronous micro-batching to rapidly evaluate transactions against MLflow Production models.
-- `docker-compose.yml`: local infra for PostgreSQL, Redis, Kafka, Prometheus, Grafana, MLflow Registry, and worker container.
+- `sentinal_backend`: Java 21 / Spring Boot REST API, request validation, Redis velocity checks, Liquibase schema migrations, ShedLock-guarded Transactional Outbox (at-least-once broker-confirmed Kafka delivery with bounded batching, retry caps, and scheduled cleanup), idempotent Kafka consumer, and Dead Letter Queue handling.
+- `sentinal_ml`: Python 3.11 Kafka worker managed with `uv` (`pyproject.toml` + `uv.lock`) that uses vectorized micro-batching to score transactions against XGBoost models loaded from the MLflow Model Registry, propagating OpenTelemetry trace context.
+- `docker-compose.yml`: Local infrastructure stack for PostgreSQL 15, Redis, Kafka, Prometheus, Grafana, MLflow Tracking Server, Jaeger (OTLP tracing), and the `ai-worker` container.
 
 ## Tech Stack
 
 | Area | Technology |
 | --- | --- |
-| Backend | Java 21, Spring Boot, Spring Data JPA, Spring Security, Spring Kafka, Resilience4j, ShedLock |
-| ML Worker | Python 3.11, kafka-python, scikit-learn, xgboost |
-| MLOps | MLflow 2.10.x |
-| Data | PostgreSQL, Redis |
+| Backend | Java 21, Spring Boot 4, Spring Data JPA, Spring Security, Spring Kafka, Liquibase, Resilience4j, ShedLock |
+| ML Worker | Python 3.11, `uv`, `kafka-python`, `pandas`, `scikit-learn`, `xgboost`, `ruff`, `mypy` |
+| MLOps | MLflow 2.10.x (PostgreSQL backend store) |
+| Data | PostgreSQL 15, Redis |
 | Messaging | Apache Kafka |
-| Monitoring | Spring Actuator, Micrometer, Prometheus, Grafana |
-| Infra | Docker Compose |
+| Observability | Spring Actuator, Micrometer, OpenTelemetry, Jaeger, Prometheus, Grafana |
+| Infra & CI | Docker Compose, Testcontainers, GitHub Actions |
 
 ## Quick Start
 
 ### Prerequisites
 
 - Java 21+
-- Maven 3.9+ (or use wrapper)
-- Python 3.11+
+- Maven 3.9+ (or use the included `./mvnw` / `.\mvnw.cmd` wrapper)
+- Python 3.11+ and [`uv`](https://docs.astral.sh/uv/getting-started/installation/)
 - Docker + Docker Compose
 
-### 1) Start infrastructure
+### 1) Configure environment files
+
+Copy the root and ML environment templates and adjust credentials as needed:
+
+```bash
+cp .env.example .env
+cp sentinal_ml/.env.example sentinal_ml/.env
+```
+
+### 2) Start infrastructure
 
 ```bash
 docker compose up -d --build
 ```
 
-Compose now waits for `postgres` and `kafka` healthchecks before starting `ai-worker`, which helps avoid startup connection errors.
+Compose waits for `postgres` and `kafka` healthchecks before starting `ai-worker`.
 
-### 2) Run backend
+### 3) Run the Spring Boot backend
 
 ```bash
 cd sentinal_backend
-./mvnw spring-boot:run
+./mvnw spring-boot:run          # Linux / macOS
+# .\mvnw.cmd spring-boot:run    # Windows PowerShell
 ```
 
-### 3) Run worker locally (optional)
+### 4) Run the ML worker locally (optional, if not using the Docker `ai-worker`)
 
 ```bash
 cd sentinal_ml
-python -m venv .venv
-source .venv/bin/activate   # PowerShell: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python -m src.worker
+uv sync
+uv run python -m src.worker
 ```
 
-### 4) Run backend tests
+### 5) Run tests and Python quality checks
+
+**Backend tests** (requires Docker running locally for Testcontainers):
 
 ```bash
 cd sentinal_backend
-./mvnw test
+./mvnw test                     # Linux / macOS
+# .\mvnw.cmd test               # Windows PowerShell
 ```
-*Note: Backend tests include comprehensive E2E Security and API layer evaluations confirming JWT processing and RBAC logic against our secured endpoints.*
+
+**Python linting & type checking:**
+
+```bash
+cd sentinal_ml
+uv sync
+uv run ruff check .
+uv run mypy src
+```
 
 ## Authentication and RBAC
 
 ### Login flow
 
-1. Login with bootstrap admin credentials.
-2. Copy returned JWT token.
-3. Send token as `Authorization: Bearer <token>` for protected endpoints.
+1. Authenticate via `POST /api/auth/login` with bootstrap admin credentials.
+2. Copy the returned JWT `token` (and `refreshToken` for renewal).
+3. Send `Authorization: Bearer <token>` on protected endpoints.
 
 ### Authorization model
 
@@ -190,11 +214,12 @@ Response:
 - **URL:** `http://localhost:8080/api/auth/logout`
 
 Response:
+
 ```text
 Log out successful
 ```
 
-### 4) Analyze transaction (protected)
+### 4) Analyze Transaction (protected)
 
 - **Endpoint:** `POST /api/transactions/analyze`
 - **Headers:** `Authorization: Bearer <jwt-token>`
@@ -241,49 +266,42 @@ Example create payload:
 ### Local URLs
 
 - Swagger UI: `http://localhost:8080/swagger-ui.html`
-- OpenAPI: `http://localhost:8080/api-docs`
+- OpenAPI Spec: `http://localhost:8080/api-docs`
+- Jaeger Tracing UI: `http://localhost:16686`
 - Prometheus: `http://localhost:9090`
 - Grafana: `http://localhost:3000`
 - MLflow Registry: `http://localhost:5000`
 
 ## Manual Test Script
 
-Use the request script to send 20 transactions against the analyze endpoint:
+Send 20 sample transactions against the analyze endpoint:
 
 - 5 normal transactions
-- 10 high-frequency transactions (same card number, to hit Velocity Guard)
+- 10 high-frequency transactions (same card number, to trigger the Velocity Guard)
 - 5 high-amount transactions (to exercise ML scoring paths)
 
-This script authenticates first and then sends Bearer JWT requests. Ensure these are set in `sentinal_ml/.env`:
-
-- `BACKEND_BASE_URL`
-- `BACKEND_LOGIN_PATH`
-- `BACKEND_ANALYZE_PATH`
-- `BACKEND_USERNAME`
-- `BACKEND_PASSWORD`
+The script authenticates first and sends Bearer JWT requests using values from `sentinal_ml/.env` (`BACKEND_BASE_URL`, `BACKEND_LOGIN_PATH`, `BACKEND_ANALYZE_PATH`, `BACKEND_USERNAME`, `BACKEND_PASSWORD`):
 
 ```bash
 cd sentinal_ml
-python tests/fire_transactions.py
+uv run python tests/fire_transactions.py
 ```
 
 ## Configuration
 
-### Backend
+### Backend (`sentinal_backend`)
 
-Set values in `sentinal_backend/src/main/resources/application.properties` or provide them via environment variables:
+Configured via `sentinal_backend/src/main/resources/application.properties` or environment variables:
 
-- DB: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (`spring.datasource.*` defaults to local).
-- Kafka: `KAFKA_BOOTSTRAP_SERVERS` (`spring.kafka.bootstrap-servers` default is local).
-- Redis: `REDIS_HOST`, `REDIS_PORT`
-- Velocity rules: `velocity.limit.*`
-- Resilience4j: `resilience4j.circuitbreaker.*`
+- **Database:** `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`
+- **Kafka:** `KAFKA_BOOTSTRAP_SERVERS`
+- **Redis:** `REDIS_HOST`, `REDIS_PORT`
+- **Security:** `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` *(replace all default secrets before deploying)*
+- **Outbox & ShedLock:** `OUTBOX_BATCH_SIZE` (`50`), `OUTBOX_MAX_RETRIES` (`5`), `OUTBOX_KAFKA_SEND_TIMEOUT_SECONDS` (`5`), `OUTBOX_RETENTION_DAYS` (`7`)
+- **Velocity & Circuit Breaker:** `velocity.limit.*`, `resilience4j.circuitbreaker.*`
+- **Tracing:** `management.otlp.tracing.endpoint` (default `http://127.0.0.1:4318/v1/traces`)
 
-Security notes:
-
-- Replace `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` in your production environment. A `.env.example` file is provided in the project root to securely inject these into the Docker environment.
-
-### ML Worker
+### ML Worker (`sentinal_ml`)
 
 Copy `sentinal_ml/.env.example` to `sentinal_ml/.env`:
 
@@ -292,34 +310,40 @@ PROJECT_NAME='Project Sentinal AI'
 KAFKA_BOOTSTRAP_SERVERS=localhost:9092
 KAFKA_TRANSACTIONS_TOPIC=transactions
 KAFKA_RESULTS_TOPIC=fraud_results
+KAFKA_CONSUMER_GROUP_ID=sentinal-group
 BACKEND_BASE_URL=http://localhost:8080
 BACKEND_LOGIN_PATH=/api/auth/login
 BACKEND_ANALYZE_PATH=/api/transactions/analyze
 BACKEND_USERNAME=admin
 BACKEND_PASSWORD=change-me-admin
 
-# MLflow
+# MLflow & Tracing
 MLFLOW_TRACKING_URI=http://localhost:5000
 MLFLOW_MODEL_NAME=Sentinal_Fraud_Model
 MODEL_STAGE=Staging
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318/v1/traces
 ```
 
 ## Continuous Integration & Testing
 
-This project uses **GitHub Actions** for Continuous Integration. On every push and pull request to `main`:
-1. The pipeline provisions `ubuntu-latest` with Java 21 and Maven.
-2. **Testcontainers** automatically spins up isolated instances of **PostgreSQL, Redis, and Kafka**.
-3. The end-to-end Spring integration tests are executed securely against this ephemeral infrastructure. 
+This project uses **GitHub Actions** (`.github/workflows/backend-ci.yml`) on every push and pull request to `main`:
 
-*To run tests locally, you must have Docker running on your host machine natively.*
+1. Provisions `ubuntu-latest` with Java 21 (Temurin) and Maven.
+2. Uses **Testcontainers** to spin up isolated **PostgreSQL, Redis, and Kafka** containers.
+3. Executes `mvn clean verify` (Liquibase migrations, unit tests, and integration tests) against the ephemeral stack.
+
+*To run backend integration tests locally, ensure Docker is running on your host machine.*
 
 ## Observability
 
-- Backend metrics: `GET /actuator/prometheus`
-- Prometheus scrape config: `prometheus.yml`
-- Grafana default local login: `admin / admin`
-- 403 audit log pattern: `SECURITY_AUDIT 403 ...`
-- 403 metric: `sentinel_security_forbidden_total`
+- **Backend metrics:** `GET /actuator/prometheus` (scraped via `prometheus.yml`)
+- **Grafana default local login:** `admin / admin`
+- **Distributed tracing:** Jaeger UI at `http://localhost:16686` (W3C `traceparent` propagated across HTTP -> Outbox -> Kafka -> Python ML Worker -> Kafka)
+- **Key custom metrics:**
+  - `sentinal_security_forbidden_total` (paired with `SECURITY_AUDIT 403` log entries)
+  - `sentinal_transactions_processed_total` (`status=approved|fraud`)
+  - `sentinal_outbox_events_processed_total`
+  - `sentinal_outbox_events_failed_total` (`reason=max_retries_exceeded|missing_transaction`)
 
 ## Contributing
 
@@ -334,7 +358,7 @@ See [CHANGELOG.md](./CHANGELOG.md) for notable changes and release history.
 ## Roadmap
 
 - Productionize active learning cycle on real-time fraud data.
-- **Enterprise Scaling**: Replace the Scheduler-based Transactional Outbox pattern with Change Data Capture (Debezium + Kafka Connect) to eliminate database polling entirely.
+- **Enterprise Scaling:** Replace the scheduler-based Transactional Outbox poller with Change Data Capture (Debezium + Kafka Connect) to eliminate database polling entirely.
 
 ## License
 
