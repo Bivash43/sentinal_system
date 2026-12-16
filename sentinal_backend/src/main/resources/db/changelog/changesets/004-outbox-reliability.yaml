@@ -1,0 +1,55 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-outbox-reliability
+      author: Bivash
+      changes:
+        - addColumn:
+            tableName: outbox_events
+            columns:
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: PENDING
+                  constraints:
+                    nullable: false
+              - column:
+                  name: retry_count
+                  type: INT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_error
+                  type: VARCHAR(500)
+              - column:
+                  name: processed_at
+                  type: TIMESTAMP
+        - update:
+            tableName: outbox_events
+            columns:
+              - column:
+                  name: status
+                  value: PROCESSED
+              - column:
+                  name: processed_at
+                  valueComputed: created_at
+            where: processed = true
+        - dropColumn:
+            tableName: outbox_events
+            columnName: processed
+        - createIndex:
+            indexName: idx_outbox_status_created_at
+            tableName: outbox_events
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: created_at
+        - createIndex:
+            indexName: idx_outbox_status_processed_at
+            tableName: outbox_events
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: processed_at
