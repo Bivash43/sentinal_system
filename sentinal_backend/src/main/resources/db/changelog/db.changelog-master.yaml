@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/changesets/002-outbox-events.yaml
   - include:
       file: db/changelog/changesets/003-shedlock.yaml
+  - include:
+      file: db/changelog/changesets/004-outbox-reliability.yaml
