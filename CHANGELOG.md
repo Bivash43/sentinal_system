@@ -8,6 +8,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Added Liquibase changeset `004-outbox-reliability.yaml` evolving `outbox_events` with `status` (`PENDING`/`PROCESSED`/`FAILED`), `retry_count`, `last_error`, `processed_at`, and composite polling/cleanup indexes.
+- Added Micrometer counters (`sentinal.outbox.events.processed`, `sentinal.outbox.events.failed`) and hourly ShedLock-guarded JPQL bulk cleanup for aged processed outbox events.
+- Added unit tests (`OutboxSchedulerTest`, `TransactionProducerTest`) covering broker ACK confirmation, retry caps, missing transactions, timeout handling, and retention cleanup.
 - Refactored project folder structure to a Domain-Driven (Package-by-Feature) layout for the Java backend and a standardized production layout (`src/` and `training/`) for the Python ML worker.
 - Integrated Jaeger all-in-one distributed tracing observability stack within local orchestration to track W3C traceparents.
 - Configured native OpenTelemetry Spans across Kafka boundaries using explicitly instantiated Micrometer Propagating Senders to enforce Jaeger System Architecture linkages.
@@ -71,6 +74,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Configured dynamic environment-based model staging (`MODEL_STAGE`) and decoupled hardcoded configurations.
 
 ### Fixed
+- Fixed potential outbox message loss by making `TransactionProducer.sendForAnalysis` await Kafka broker acknowledgment (`acks=all` with bounded timeout) before `OutboxScheduler` marks events as `PROCESSED`.
+- Prevented unbounded outbox polling and poison-pill head-of-line blocking with bounded batch sizes, retry caps (`FAILED` terminal state), and a 2-minute ShedLock window.
 - Decoupled and conditionally disabled Spring scheduling in integration tests to prevent connection timeouts and JVM shutdown hangs.
 - Fixed `AuthControllerTest` `ClassCastException` by using `AppUserDetails` as the authenticated mock principal.
 - Fixed CI failure by ensuring `TracingContextTest` extends `AbstractIntegrationTest` to correctly instantiate Testcontainers databases.
