@@ -78,6 +78,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Configured dynamic environment-based model staging (`MODEL_STAGE`) and decoupled hardcoded configurations.
 
 ### Fixed
+- Hardened GitHub Actions `Backend CI` against transient Docker Hub `401` and Maven Central `429` failures by configuring `TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=mirror.gcr.io/` and a 3-attempt Maven dependency pre-warm step.
 - Fixed Testcontainers compatibility with newer Docker Engine versions (API >= 1.40 / Docker 29+) in local runs and GitHub Actions CI by setting `api.version=1.44` in `src/test/resources/docker-java.properties`.
 - Fixed potential outbox message loss by making `TransactionProducer.sendForAnalysis` await Kafka broker acknowledgment (`acks=all` with bounded timeout) before `OutboxScheduler` marks events as `PROCESSED`.
 - Prevented unbounded outbox polling and poison-pill head-of-line blocking with bounded batch sizes, retry caps (`FAILED` terminal state), and a 2-minute ShedLock window.
