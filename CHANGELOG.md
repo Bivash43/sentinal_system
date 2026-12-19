@@ -8,6 +8,11 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Added typed `FraudResultEvent` DTO for Kafka `fraud_results` deserialization with unknown-property tolerance.
+- Added Liquibase changeset `005-transaction-optimistic-locking.yaml` and JPA `@Version` field on `Transaction` to guard concurrent fraud-result updates.
+- Added explicit 32-partition `fraud_results.DLT` `NewTopic` and a dedicated `dltKafkaListenerContainerFactory` (`ByteArrayDeserializer`, zero-retry non-republishing error handler) in `KafkaConfig`.
+- Added bounded-tag Micrometer counter `sentinal.kafka.dlt.messages` (`original_topic`, `exception`) in `DeadLetterConsumer` along with safe payload truncation and typed DLT header decoding.
+- Added unit tests (`FraudResultConsumerTest`, `DeadLetterConsumerTest`) covering payload validation, idempotency, optimistic-lock metric safety, wire-contract deserialization, and malformed poison-pill handling.
 - Added `sentinal_ml/.dockerignore` to exclude local `.venv`, `.env`, training data, and artifacts from Docker build contexts.
 - Added `ruff` and `mypy` development tooling to `sentinal_ml/pyproject.toml`.
 - Added Liquibase changeset `004-outbox-reliability.yaml` evolving `outbox_events` with `status` (`PENDING`/`PROCESSED`/`FAILED`), `retry_count`, `last_error`, `processed_at`, and composite polling/cleanup indexes.
@@ -56,6 +61,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Dynamically integrated MLflow Model Registry via the inference worker (`predictor.py`) bypassing static binary file reads entirely.
 
 ### Changed
+- Refactored `FraudResultConsumer` from raw `Map<String, Object>` casting to validated `FraudResultEvent` consumption inside a `@Transactional` boundary with `saveAndFlush` and post-flush `sentinal.transactions.processed` metric recording.
+- Marked `IllegalArgumentException` non-retryable on Kafka's `DefaultErrorHandler` so invalid payloads route directly to `fraud_results.DLT`.
 - Migrated `sentinal_ml` Python dependency management and Docker builds from `pip`/`requirements.txt` to `uv` (`pyproject.toml` + `uv.lock`), pinning `setuptools<81` for `mlflow==2.10.2` compatibility.
 - Updated `README.md` with `uv` setup, `ruff`/`mypy` commands, Jaeger tracing details, outbox environment variables, and corrected Prometheus metric names.
 - Optimized `JwtService` by caching the HMAC `SecretKey` during initialization to eliminate repetitive Base64 decoding on every authenticated request.
@@ -78,6 +85,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Configured dynamic environment-based model staging (`MODEL_STAGE`) and decoupled hardcoded configurations.
 
 ### Fixed
+- Activated `ErrorHandlingDeserializer` for Kafka consumer keys and values in `application.properties`, restricted `spring.json.trusted.packages` to `com.example.sentinal_backend.transaction.dto.event`, and disabled untrusted type headers (`spring.json.use.type.headers=false`) to eliminate poison-pill deserialization death loops.
 - Hardened GitHub Actions `Backend CI` against transient Docker Hub `401` and Maven Central `429` failures by configuring `TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=mirror.gcr.io/` and a 3-attempt Maven dependency pre-warm step.
 - Fixed Testcontainers compatibility with newer Docker Engine versions (API >= 1.40 / Docker 29+) in local runs and GitHub Actions CI by setting `api.version=1.44` in `src/test/resources/docker-java.properties`.
 - Fixed potential outbox message loss by making `TransactionProducer.sendForAnalysis` await Kafka broker acknowledgment (`acks=all` with bounded timeout) before `OutboxScheduler` marks events as `PROCESSED`.
