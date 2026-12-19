@@ -32,4 +32,8 @@ public class Transaction {
     private String failureReason;
 
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    @Version
+    @Column(nullable = false)
+    private Long version;
 }

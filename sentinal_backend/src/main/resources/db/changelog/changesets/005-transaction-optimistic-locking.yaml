@@ -1,0 +1,14 @@
+databaseChangeLog:
+  - changeSet:
+      id: 005-transaction-optimistic-locking
+      author: Bivash
+      changes:
+        - addColumn:
+            tableName: transactions
+            columns:
+              - column:
+                  name: version
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
