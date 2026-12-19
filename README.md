@@ -344,6 +344,7 @@ This project uses **GitHub Actions** (`.github/workflows/backend-ci.yml`) on eve
   - `sentinal_transactions_processed_total` (`status=approved|fraud`)
   - `sentinal_outbox_events_processed_total`
   - `sentinal_outbox_events_failed_total` (`reason=max_retries_exceeded|missing_transaction`)
+  - `sentinal_kafka_dlt_messages_total` (`original_topic`, `exception`)
 
 ## Contributing
 

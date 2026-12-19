@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/changesets/003-shedlock.yaml
   - include:
       file: db/changelog/changesets/004-outbox-reliability.yaml
+  - include:
+      file: db/changelog/changesets/005-transaction-optimistic-locking.yaml
