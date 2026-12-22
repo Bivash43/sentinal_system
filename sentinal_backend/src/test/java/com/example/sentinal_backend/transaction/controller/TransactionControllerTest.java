@@ -79,10 +79,61 @@ public class TransactionControllerTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/transactions/analyze")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isOk())
+                .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.transactionId").value("tx-123"))
                 .andExpect(jsonPath("$.status").value("PENDING"))
-                .andExpect(jsonPath("$.message").value("Transaction is being analyzed."));
+                .andExpect(jsonPath("$.message").value("Transaction accepted for asynchronous analysis."));
+    }
+
+    @Test
+    @WithMockUser(roles = "ANALYST")
+    void shouldReturnOkWithFailureReasonWhenVelocityLimitExceeded() throws Exception {
+        TransactionRequest request = new TransactionRequest();
+        request.setAmount(100.0);
+        request.setCardNumber("1234567812345678");
+        request.setCurrency("USD");
+        request.setMerchantId("merchant123");
+        request.setFeatures(Collections.nCopies(30, 0.0));
+
+        Transaction transaction = new Transaction();
+        transaction.setId("tx-velocity-456");
+        transaction.setStatus(TransactionStatus.FRAUD_FLAGGED);
+        transaction.setFailureReason("Velocity limit exceeded: suspicious activity");
+
+        when(transactionService.processAndAnalyze(any(TransactionRequest.class), anyString())).thenReturn(transaction);
+
+        mockMvc.perform(post("/api/transactions/analyze")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transactionId").value("tx-velocity-456"))
+                .andExpect(jsonPath("$.status").value("FRAUD_FLAGGED"))
+                .andExpect(jsonPath("$.message").value("Velocity limit exceeded: suspicious activity"));
+    }
+
+    @Test
+    @WithMockUser(roles = "ANALYST")
+    void shouldFallbackToDefaultFraudMessageWhenFailureReasonMissing() throws Exception {
+        TransactionRequest request = new TransactionRequest();
+        request.setAmount(100.0);
+        request.setCardNumber("1234567812345678");
+        request.setCurrency("USD");
+        request.setMerchantId("merchant123");
+        request.setFeatures(Collections.nCopies(30, 0.0));
+
+        Transaction transaction = new Transaction();
+        transaction.setId("tx-fraud-789");
+        transaction.setStatus(TransactionStatus.FRAUD_FLAGGED);
+
+        when(transactionService.processAndAnalyze(any(TransactionRequest.class), anyString())).thenReturn(transaction);
+
+        mockMvc.perform(post("/api/transactions/analyze")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transactionId").value("tx-fraud-789"))
+                .andExpect(jsonPath("$.status").value("FRAUD_FLAGGED"))
+                .andExpect(jsonPath("$.message").value("Transaction flagged as suspected fraud."));
     }
 
     @Test
