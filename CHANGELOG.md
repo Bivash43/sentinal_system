@@ -8,6 +8,11 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Added structured JSON logging (`src/core/logging_config.py`) and bounded-label Prometheus metrics (`src/core/metrics.py`) for the `sentinal_ml` worker, declaring `prometheus-client==0.27.0` directly in `sentinal_ml/pyproject.toml`.
+- Added lightweight stdlib HTTP server (`src/services/health_server.py`) exposing `/metrics`, `/health`, `/health/live`, and `/health/ready` probes on the ML worker with thread-safe readiness state.
+- Added strict per-message UTF-8/JSON/schema validation and dead-letter routing to `transactions.DLT` with Spring-aligned `kafka_dlt-*` metadata headers in `src/services/kafka_consumer.py`.
+- Added `SIGTERM`/`SIGINT` graceful shutdown orchestration in `src/worker.py` covering in-flight batch completion, Kafka producer flush/close, Kafka consumer leave-group close, HTTP probe server shutdown, and OpenTelemetry `TracerProvider.shutdown()`.
+- Added unit tests (`sentinal_ml/tests/test_worker_resilience.py`) covering payload validation, `transactions.DLT` routing, lazy/retried MLflow loading, failed-batch offset rewind, `/metrics` & `/health` probes, and graceful shutdown.
 - Added atomic self-healing Redis Lua script (`scripts/velocity-check.lua`) and bounded-tag Micrometer counter `sentinal.velocity.checks` (`outcome=allowed|exceeded|bypassed`) in `VelocityService`.
 - Added `VelocityServiceIntegrationTest` covering real Redis atomic TTL enforcement, orphaned-key TTL self-healing, Spring AOP proxying, Resilience4j Spring Boot 4 health/metrics auto-configuration, and `OPEN`-circuit fallback behavior.
 - Added typed `FraudResultEvent` DTO for Kafka `fraud_results` deserialization with unknown-property tolerance.
@@ -63,6 +68,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Dynamically integrated MLflow Model Registry via the inference worker (`predictor.py`) bypassing static binary file reads entirely.
 
 ### Changed
+- Refactored `FraudPredictor` (`sentinal_ml/src/services/predictor.py`) to load MLflow models lazily and thread-safely with bounded exponential backoff retries (interruptible on shutdown), defaulting `MODEL_STAGE` to `Production` in `sentinal_ml/src/core/config.py` and `sentinal_ml/.env.example`.
+- Hardened `sentinal_ml/src/services/kafka_consumer.py` to consume/produce raw bytes with `acks="all"` and broker-ACK `FutureRecordMetadata.get()` verification before committing offsets, parse comma-separated `KAFKA_BOOTSTRAP_SERVERS`, and handle `CommitFailedError` without crashing.
 - Aligned Resilience4j and AOP dependencies with Spring Boot 4.0.3 in `pom.xml` (`resilience4j-spring-boot4:2.4.0` and BOM-managed `spring-boot-starter-aspectj`) and enabled the Resilience4j circuit breaker Actuator health indicator in `application.properties`.
 - Updated `POST /api/transactions/analyze` in `TransactionController` to return `202 Accepted` for asynchronously queued `PENDING` transactions and `200 OK` with the actual failure reason for synchronous terminal outcomes (such as velocity-flagged transactions).
 - Switched `AbstractIntegrationTest` to parallel singleton Testcontainers (`Startables.deepStart`) so cached Spring `ApplicationContext` instances never reuse stopped container ports across test classes.
@@ -90,6 +97,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Configured dynamic environment-based model staging (`MODEL_STAGE`) and decoupled hardcoded configurations.
 
 ### Fixed
+- Fixed ML worker poison-pill crash loops caused by eager `KafkaConsumer` JSON deserialization inside `poll()`, unsafe header decoding on null/binary headers, uncommitted all-DLT batches, and silent message loss when a failed batch did not rewind (`seek`) consumer offsets.
+- Fixed import-time MLflow startup crashes in `sentinal_ml` when MLflow was still initializing by removing eager model loading at module import.
 - Fixed non-atomic `INCR` + `EXPIRE` race condition in `VelocityService` that could leave card velocity keys without a TTL (`TTL = -1`) on partial failures, permanently flagging affected cards; masked card numbers and distinguished `OPEN`-circuit vs live Redis errors in fallback logs.
 - Activated `ErrorHandlingDeserializer` for Kafka consumer keys and values in `application.properties`, restricted `spring.json.trusted.packages` to `com.example.sentinal_backend.transaction.dto.event`, and disabled untrusted type headers (`spring.json.use.type.headers=false`) to eliminate poison-pill deserialization death loops.
 - Hardened GitHub Actions `Backend CI` against transient Docker Hub `401` and Maven Central `429` failures by configuring `TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=mirror.gcr.io/` and a 3-attempt Maven dependency pre-warm step.
