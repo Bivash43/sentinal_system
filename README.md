@@ -42,10 +42,10 @@ Client -> Spring Boot API -> Redis (Velocity Guard + Resilience4j Circuit Breake
            PostgreSQL (Liquibase: transactions + outbox_events + shedlock)
                  |
                  v  [OutboxScheduler + ShedLock -> broker-ACK Kafka publish]
-           Kafka (transactions - 32 partitions)
+           Kafka (transactions - 32 partitions | transactions.DLT)
                  |
                  v
-     Python ML Worker (XGBoost Vectorized Micro-Batching via MLflow)
+     Python ML Worker (XGBoost Vectorized Micro-Batching via MLflow, /metrics & /health)
                  |
                  v
            Kafka (fraud_results - 32 partitions | fraud_results.DLT)
@@ -66,7 +66,7 @@ RBAC -> endpoint + @PreAuthorize method checks
 ### Services
 
 - `sentinal_backend`: Java 21 / Spring Boot REST API, request validation, Redis velocity checks, Liquibase schema migrations, ShedLock-guarded Transactional Outbox (at-least-once broker-confirmed Kafka delivery with bounded batching, retry caps, and scheduled cleanup), idempotent Kafka consumer, and Dead Letter Queue handling.
-- `sentinal_ml`: Python 3.11 Kafka worker managed with `uv` (`pyproject.toml` + `uv.lock`) that uses vectorized micro-batching to score transactions against XGBoost models loaded from the MLflow Model Registry, propagating OpenTelemetry trace context.
+- `sentinal_ml`: Python 3.11 Kafka worker managed with `uv` (`pyproject.toml` + `uv.lock`) with lazy/retried MLflow `Production` model loading, raw-bytes per-message schema validation, `transactions.DLT` dead-letter routing, vectorized micro-batch XGBoost scoring, graceful `SIGTERM`/`SIGINT` shutdown, structured JSON logging, lightweight `/metrics` + `/health` HTTP probes, and OpenTelemetry trace propagation.
 - `docker-compose.yml`: Local infrastructure stack for PostgreSQL 15, Redis, Kafka, Prometheus, Grafana, MLflow Tracking Server, Jaeger (OTLP tracing), and the `ai-worker` container.
 
 ## Tech Stack
@@ -74,7 +74,7 @@ RBAC -> endpoint + @PreAuthorize method checks
 | Area | Technology |
 | --- | --- |
 | Backend | Java 21, Spring Boot 4, Spring Data JPA, Spring Security, Spring Kafka, Liquibase, Resilience4j, ShedLock |
-| ML Worker | Python 3.11, `uv`, `kafka-python`, `pandas`, `scikit-learn`, `xgboost`, `ruff`, `mypy` |
+| ML Worker | Python 3.11, `uv`, `kafka-python`, `pandas`, `scikit-learn`, `xgboost`, `prometheus-client`, `ruff`, `mypy` |
 | MLOps | MLflow 2.10.x (PostgreSQL backend store) |
 | Data | PostgreSQL 15, Redis |
 | Messaging | Apache Kafka |
@@ -133,13 +133,14 @@ cd sentinal_backend
 # .\mvnw.cmd test               # Windows PowerShell
 ```
 
-**Python linting & type checking:**
+**Python quality checks & unit tests:**
 
 ```bash
 cd sentinal_ml
 uv sync
-uv run ruff check .
-uv run mypy src
+uv run ruff check src/core src/services src/worker.py tests/test_worker_resilience.py
+uv run mypy src/core src/services src/worker.py tests/test_worker_resilience.py
+uv run python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 ## Authentication and RBAC
@@ -309,10 +310,15 @@ Copy `sentinal_ml/.env.example` to `sentinal_ml/.env`:
 
 ```bash
 PROJECT_NAME='Project Sentinal AI'
+LOG_LEVEL=INFO
+LOG_FORMAT=json
 KAFKA_BOOTSTRAP_SERVERS=localhost:9092
 KAFKA_TRANSACTIONS_TOPIC=transactions
+KAFKA_TRANSACTIONS_DLT_TOPIC=transactions.DLT
 KAFKA_RESULTS_TOPIC=fraud_results
 KAFKA_CONSUMER_GROUP_ID=sentinal-group
+HEALTH_SERVER_HOST=0.0.0.0
+HEALTH_SERVER_PORT=8000
 BACKEND_BASE_URL=http://localhost:8080
 BACKEND_LOGIN_PATH=/api/auth/login
 BACKEND_ANALYZE_PATH=/api/transactions/analyze
@@ -322,7 +328,8 @@ BACKEND_PASSWORD=change-me-admin
 # MLflow & Tracing
 MLFLOW_TRACKING_URI=http://localhost:5000
 MLFLOW_MODEL_NAME=Sentinal_Fraud_Model
-MODEL_STAGE=Staging
+MODEL_STAGE=Production
+MODEL_LOAD_MAX_RETRIES=10
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318/v1/traces
 ```
 
@@ -339,15 +346,23 @@ This project uses **GitHub Actions** (`.github/workflows/backend-ci.yml`) on eve
 ## Observability
 
 - **Backend metrics:** `GET /actuator/prometheus` (scraped via `prometheus.yml`)
+- **ML Worker probes & metrics:** `GET /metrics`, `GET /health`, `GET /health/live`, `GET /health/ready` on port `8000` (configurable via `HEALTH_SERVER_HOST` / `HEALTH_SERVER_PORT`)
 - **Grafana default local login:** `admin / admin`
 - **Distributed tracing:** Jaeger UI at `http://localhost:16686` (W3C `traceparent` propagated across HTTP -> Outbox -> Kafka -> Python ML Worker -> Kafka)
-- **Key custom metrics:**
+- **Key custom metrics (Backend):**
   - `sentinal_security_forbidden_total` (paired with `SECURITY_AUDIT 403` log entries)
   - `sentinal_transactions_processed_total` (`status=approved|fraud`)
   - `sentinal_outbox_events_processed_total`
   - `sentinal_outbox_events_failed_total` (`reason=max_retries_exceeded|missing_transaction`)
   - `sentinal_kafka_dlt_messages_total` (`original_topic`, `exception`)
   - `sentinal_velocity_checks_total` (`outcome=allowed|exceeded|bypassed`)
+- **Key custom metrics (ML Worker):**
+  - `sentinal_ml_messages_consumed_total` (`status=valid|invalid`)
+  - `sentinal_ml_predictions_total` (`prediction=fraud|legitimate`)
+  - `sentinal_ml_dlt_messages_total` (`reason=empty_payload|invalid_utf8|invalid_json|invalid_schema`)
+  - `sentinal_ml_batch_inference_duration_seconds` & `sentinal_ml_batch_size`
+  - `sentinal_ml_errors_total` (`stage=model_load|kafka_connect|inference|kafka_produce|kafka_commit|worker_loop`)
+  - `sentinal_ml_model_loaded` & `sentinal_ml_worker_up`
 
 ## Contributing
 
