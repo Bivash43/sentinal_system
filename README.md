@@ -235,15 +235,17 @@ Log out successful
 }
 ```
 
-Response:
+Response (`202 Accepted` when queued for asynchronous ML analysis):
 
 ```json
 {
   "transactionId": "2c8ec16c-3a2d-4d93-b5c1-ef66fcff89b5",
   "status": "PENDING",
-  "message": "Transaction is being analyzed."
+  "message": "Transaction accepted for asynchronous analysis."
 }
 ```
+
+If blocked synchronously by the Redis velocity guard, the endpoint returns `200 OK` with `"status": "FRAUD_FLAGGED"` and the velocity failure reason in `"message"`.
 
 ### 5) Role CRUD (seeded admin only)
 
@@ -345,6 +347,7 @@ This project uses **GitHub Actions** (`.github/workflows/backend-ci.yml`) on eve
   - `sentinal_outbox_events_processed_total`
   - `sentinal_outbox_events_failed_total` (`reason=max_retries_exceeded|missing_transaction`)
   - `sentinal_kafka_dlt_messages_total` (`original_topic`, `exception`)
+  - `sentinal_velocity_checks_total` (`outcome=allowed|exceeded|bypassed`)
 
 ## Contributing
 

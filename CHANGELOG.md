@@ -8,6 +8,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Added atomic self-healing Redis Lua script (`scripts/velocity-check.lua`) and bounded-tag Micrometer counter `sentinal.velocity.checks` (`outcome=allowed|exceeded|bypassed`) in `VelocityService`.
+- Added `VelocityServiceIntegrationTest` covering real Redis atomic TTL enforcement, orphaned-key TTL self-healing, Spring AOP proxying, Resilience4j Spring Boot 4 health/metrics auto-configuration, and `OPEN`-circuit fallback behavior.
 - Added typed `FraudResultEvent` DTO for Kafka `fraud_results` deserialization with unknown-property tolerance.
 - Added Liquibase changeset `005-transaction-optimistic-locking.yaml` and JPA `@Version` field on `Transaction` to guard concurrent fraud-result updates.
 - Added explicit 32-partition `fraud_results.DLT` `NewTopic` and a dedicated `dltKafkaListenerContainerFactory` (`ByteArrayDeserializer`, zero-retry non-republishing error handler) in `KafkaConfig`.
@@ -61,6 +63,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Dynamically integrated MLflow Model Registry via the inference worker (`predictor.py`) bypassing static binary file reads entirely.
 
 ### Changed
+- Aligned Resilience4j and AOP dependencies with Spring Boot 4.0.3 in `pom.xml` (`resilience4j-spring-boot4:2.4.0` and BOM-managed `spring-boot-starter-aspectj`) and enabled the Resilience4j circuit breaker Actuator health indicator in `application.properties`.
+- Updated `POST /api/transactions/analyze` in `TransactionController` to return `202 Accepted` for asynchronously queued `PENDING` transactions and `200 OK` with the actual failure reason for synchronous terminal outcomes (such as velocity-flagged transactions).
+- Switched `AbstractIntegrationTest` to parallel singleton Testcontainers (`Startables.deepStart`) so cached Spring `ApplicationContext` instances never reuse stopped container ports across test classes.
 - Refactored `FraudResultConsumer` from raw `Map<String, Object>` casting to validated `FraudResultEvent` consumption inside a `@Transactional` boundary with `saveAndFlush` and post-flush `sentinal.transactions.processed` metric recording.
 - Marked `IllegalArgumentException` non-retryable on Kafka's `DefaultErrorHandler` so invalid payloads route directly to `fraud_results.DLT`.
 - Migrated `sentinal_ml` Python dependency management and Docker builds from `pip`/`requirements.txt` to `uv` (`pyproject.toml` + `uv.lock`), pinning `setuptools<81` for `mlflow==2.10.2` compatibility.
@@ -85,6 +90,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Configured dynamic environment-based model staging (`MODEL_STAGE`) and decoupled hardcoded configurations.
 
 ### Fixed
+- Fixed non-atomic `INCR` + `EXPIRE` race condition in `VelocityService` that could leave card velocity keys without a TTL (`TTL = -1`) on partial failures, permanently flagging affected cards; masked card numbers and distinguished `OPEN`-circuit vs live Redis errors in fallback logs.
 - Activated `ErrorHandlingDeserializer` for Kafka consumer keys and values in `application.properties`, restricted `spring.json.trusted.packages` to `com.example.sentinal_backend.transaction.dto.event`, and disabled untrusted type headers (`spring.json.use.type.headers=false`) to eliminate poison-pill deserialization death loops.
 - Hardened GitHub Actions `Backend CI` against transient Docker Hub `401` and Maven Central `429` failures by configuring `TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=mirror.gcr.io/` and a 3-attempt Maven dependency pre-warm step.
 - Fixed Testcontainers compatibility with newer Docker Engine versions (API >= 1.40 / Docker 29+) in local runs and GitHub Actions CI by setting `api.version=1.44` in `src/test/resources/docker-java.properties`.
