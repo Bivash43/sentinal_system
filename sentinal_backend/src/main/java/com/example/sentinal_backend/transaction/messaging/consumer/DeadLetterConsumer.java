@@ -23,7 +23,7 @@ public class DeadLetterConsumer {
     private final MeterRegistry meterRegistry;
 
     @KafkaListener(
-            topics = "${app.kafka.topic.results}.DLT",
+            topics = {"${app.kafka.topic.results}.DLT", "${app.kafka.topic.transactions}.DLT"},
             groupId = "dlq-consumer-group",
             containerFactory = "dltKafkaListenerContainerFactory"
     )
@@ -83,15 +83,30 @@ public class DeadLetterConsumer {
         if (value == null) {
             return "<null>";
         }
-        if (KafkaHeaders.DLT_ORIGINAL_PARTITION.equals(header.key()) && value.length == Integer.BYTES) {
+        if (KafkaHeaders.DLT_ORIGINAL_PARTITION.equals(header.key())
+                && value.length == Integer.BYTES
+                && !isAsciiDigits(value)) {
             return Integer.toString(ByteBuffer.wrap(value).getInt());
         }
         if ((KafkaHeaders.DLT_ORIGINAL_OFFSET.equals(header.key())
                 || KafkaHeaders.DLT_ORIGINAL_TIMESTAMP.equals(header.key()))
-                && value.length == Long.BYTES) {
+                && value.length == Long.BYTES
+                && !isAsciiDigits(value)) {
             return Long.toString(ByteBuffer.wrap(value).getLong());
         }
         return new String(value, StandardCharsets.UTF_8);
+    }
+
+    private boolean isAsciiDigits(byte[] value) {
+        if (value.length == 0) {
+            return false;
+        }
+        for (byte b : value) {
+            if (b < '0' || b > '9') {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String formatPayload(byte[] payload) {
