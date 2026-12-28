@@ -8,6 +8,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Added explicit 32-partition `transactions.DLT` `NewTopic` provisioning in `KafkaConfig` and subscribed `DeadLetterConsumer` to both `fraud_results.DLT` and `transactions.DLT` with safe UTF-8 vs. binary DLT header decoding.
+- Added Week 1 end-to-end Testcontainers pipeline integration tests (`Week1PipelineIntegrationTest`) verifying 32-partition topic provisioning, Redis Lua velocity checks, Transactional Outbox Kafka relay, Java-to-ML wire contracts, idempotent `FraudResultConsumer` persistence, and dual-DLT poison-pill routing, plus Option A cleanup and wire-contract unit tests in `sentinal_ml/tests/test_worker_resilience.py`.
 - Added structured JSON logging (`src/core/logging_config.py`) and bounded-label Prometheus metrics (`src/core/metrics.py`) for the `sentinal_ml` worker, declaring `prometheus-client==0.27.0` directly in `sentinal_ml/pyproject.toml`.
 - Added lightweight stdlib HTTP server (`src/services/health_server.py`) exposing `/metrics`, `/health`, `/health/live`, and `/health/ready` probes on the ML worker with thread-safe readiness state.
 - Added strict per-message UTF-8/JSON/schema validation and dead-letter routing to `transactions.DLT` with Spring-aligned `kafka_dlt-*` metadata headers in `src/services/kafka_consumer.py`.
@@ -68,6 +70,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Dynamically integrated MLflow Model Registry via the inference worker (`predictor.py`) bypassing static binary file reads entirely.
 
 ### Changed
+- Cleaned up remaining Python import and lint hygiene (`sentinal_ml/tests/fire_transactions.py`, `sentinal_ml/training/core/config.py`, `sentinal_ml/training/scripts/train.py`) so `uv run ruff check .` and `uv run mypy .` pass globally across `sentinal_ml`, and updated `README.md` and `CONTRIBUTING.md` with `uv` workflows and global quality check commands.
 - Refactored `FraudPredictor` (`sentinal_ml/src/services/predictor.py`) to load MLflow models lazily and thread-safely with bounded exponential backoff retries (interruptible on shutdown), defaulting `MODEL_STAGE` to `Production` in `sentinal_ml/src/core/config.py` and `sentinal_ml/.env.example`.
 - Hardened `sentinal_ml/src/services/kafka_consumer.py` to consume/produce raw bytes with `acks="all"` and broker-ACK `FutureRecordMetadata.get()` verification before committing offsets, parse comma-separated `KAFKA_BOOTSTRAP_SERVERS`, and handle `CommitFailedError` without crashing.
 - Aligned Resilience4j and AOP dependencies with Spring Boot 4.0.3 in `pom.xml` (`resilience4j-spring-boot4:2.4.0` and BOM-managed `spring-boot-starter-aspectj`) and enabled the Resilience4j circuit breaker Actuator health indicator in `application.properties`.
@@ -96,7 +99,11 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Migrated MLflow from local SQLite storage to a robust, scalable PostgreSQL-backed remote environment.
 - Configured dynamic environment-based model staging (`MODEL_STAGE`) and decoupled hardcoded configurations.
 
+### Removed
+- Removed the unused, broken FastAPI HTTP layer (`sentinal_ml/src/main.py`, `sentinal_ml/src/api/`) and pruned `fastapi`, `prometheus-fastapi-instrumentator`, and `pydantic` (9 packages total including `starlette`, `pydantic-core`, and `anyio`) from `sentinal_ml/pyproject.toml` and `sentinal_ml/uv.lock`, standardizing `sentinal_ml` strictly as a Kafka worker with lightweight stdlib `/metrics` and `/health` probes.
+
 ### Fixed
+- Fixed Spring Kafka 4.0 `DeadLetterPublishingRecoverer` DLT topic mismatch in `KafkaConfig` by explicitly pinning the destination resolver to `<topic>.DLT` (preserving partition), preventing `fraud_results` poison pills from being silently misrouted to Spring Kafka 4's default `-dlt` suffix (`fraud_results-dlt`).
 - Fixed ML worker poison-pill crash loops caused by eager `KafkaConsumer` JSON deserialization inside `poll()`, unsafe header decoding on null/binary headers, uncommitted all-DLT batches, and silent message loss when a failed batch did not rewind (`seek`) consumer offsets.
 - Fixed import-time MLflow startup crashes in `sentinal_ml` when MLflow was still initializing by removing eager model loading at module import.
 - Fixed non-atomic `INCR` + `EXPIRE` race condition in `VelocityService` that could leave card velocity keys without a TTL (`TTL = -1`) on partial failures, permanently flagging affected cards; masked card numbers and distinguished `OPEN`-circuit vs live Redis errors in fallback logs.
