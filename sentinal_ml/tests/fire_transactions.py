@@ -11,7 +11,7 @@ SENTINAL_ML_ROOT = CURRENT_FILE.parents[1]
 if str(SENTINAL_ML_ROOT) not in sys.path:
     sys.path.insert(0, str(SENTINAL_ML_ROOT))
 
-from src.core.config import settings
+from src.core.config import settings  # noqa: E402
 
 TOTAL_FEATURES = 30
 

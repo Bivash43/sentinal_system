@@ -1,9 +1,11 @@
 import os
-import pandas as pd
+
 import mlflow
 import mlflow.xgboost
+import pandas as pd
+from sklearn.metrics import f1_score, precision_score, recall_score
 from xgboost import XGBClassifier
-from sklearn.metrics import precision_score, recall_score, f1_score
+
 from core.config import ml_config
 
 # Ensure we're in the right directory for relative 'data/' paths
