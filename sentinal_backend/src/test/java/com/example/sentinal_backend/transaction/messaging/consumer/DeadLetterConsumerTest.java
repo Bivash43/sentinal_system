@@ -74,4 +74,27 @@ class DeadLetterConsumerTest {
                 "exception", "IllegalArgumentException"
         ).count());
     }
+
+    @Test
+    void shouldHandlePythonTransactionsDltRecordWithUtf8Headers() {
+        byte[] rawPoison = new byte[]{(byte) 0xff, (byte) 0xfe, 0x00};
+        ConsumerRecord<String, byte[]> record = new ConsumerRecord<>("transactions.DLT", 3, 12L, "card-key", rawPoison);
+        record.headers().add(KafkaHeaders.DLT_ORIGINAL_TOPIC, "transactions".getBytes(StandardCharsets.UTF_8));
+        record.headers().add(KafkaHeaders.DLT_ORIGINAL_PARTITION, "3".getBytes(StandardCharsets.UTF_8));
+        record.headers().add(KafkaHeaders.DLT_ORIGINAL_OFFSET, "10000000".getBytes(StandardCharsets.UTF_8));
+        record.headers().add(
+                KafkaHeaders.DLT_EXCEPTION_FQCN,
+                "src.services.kafka_consumer.MessageValidationError".getBytes(StandardCharsets.UTF_8)
+        );
+        record.headers().add(KafkaHeaders.DLT_EXCEPTION_MESSAGE, "Message value is not valid UTF-8".getBytes(StandardCharsets.UTF_8));
+        record.headers().add("sentinal-dlt-reason", "invalid_utf8".getBytes(StandardCharsets.UTF_8));
+
+        assertDoesNotThrow(() -> deadLetterConsumer.processDeadLetter(record));
+
+        assertEquals(1.0, meterRegistry.counter(
+                "sentinal.kafka.dlt.messages",
+                "original_topic", "transactions",
+                "exception", "MessageValidationError"
+        ).count());
+    }
 }

@@ -19,11 +19,12 @@ Thanks for your interest in contributing.
    - `cd sentinal_backend && ./mvnw spring-boot:run`
 3. Run ML worker (if not using Docker worker):
    - `cd sentinal_ml`
-   - `pip install -r requirements.txt`
-   - `python -m app.worker`
-4. Run tests:
-   - `cd sentinal_backend && ./mvnw test`
-   - *Note: Integration tests use Testcontainers and require a running Docker daemon on your host machine.*
+   - `uv sync`
+   - `uv run python -m src.worker`
+4. Run tests and quality checks:
+   - Backend: `cd sentinal_backend && ./mvnw test`
+     - *Note: Integration tests use Testcontainers and require a running Docker daemon on your host machine.*
+   - ML Worker: `cd sentinal_ml && uv run ruff check . && uv run mypy src && uv run python -m unittest discover -s tests -p "test_*.py" -v`
 
 ## Continuous Integration
 
@@ -38,7 +39,7 @@ All pull requests must pass the GitHub Actions `Backend CI` workflow. The CI pip
 - Role module (`/api/roles/*`) is restricted to the seeded bootstrap admin account (configured by `app.security.bootstrap-admin.username`).
 - Forbidden access attempts are audited:
   - Log pattern: `SECURITY_AUDIT 403 ...`
-  - Metric: `sentinel_security_forbidden_total`
+  - Metric: `sentinal_security_forbidden_total`
 
 ## Configuration Checklist for Contributors
 

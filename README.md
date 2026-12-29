@@ -65,8 +65,8 @@ RBAC -> endpoint + @PreAuthorize method checks
 
 ### Services
 
-- `sentinal_backend`: Java 21 / Spring Boot REST API, request validation, Redis velocity checks, Liquibase schema migrations, ShedLock-guarded Transactional Outbox (at-least-once broker-confirmed Kafka delivery with bounded batching, retry caps, and scheduled cleanup), idempotent Kafka consumer, and Dead Letter Queue handling.
-- `sentinal_ml`: Python 3.11 Kafka worker managed with `uv` (`pyproject.toml` + `uv.lock`) with lazy/retried MLflow `Production` model loading, raw-bytes per-message schema validation, `transactions.DLT` dead-letter routing, vectorized micro-batch XGBoost scoring, graceful `SIGTERM`/`SIGINT` shutdown, structured JSON logging, lightweight `/metrics` + `/health` HTTP probes, and OpenTelemetry trace propagation.
+- `sentinal_backend`: Java 21 / Spring Boot REST API, request validation, Redis velocity checks, Liquibase schema migrations, ShedLock-guarded Transactional Outbox (at-least-once broker-confirmed Kafka delivery with bounded batching, retry caps, and scheduled cleanup), idempotent Kafka consumer, explicit 32-partition topic/DLT provisioning (`transactions`, `transactions.DLT`, `fraud_results`, `fraud_results.DLT`), and unified Dead Letter Queue auditing.
+- `sentinal_ml`: Python 3.11 Kafka-only worker managed with `uv` (`pyproject.toml` + `uv.lock`) with lazy/retried MLflow `Production` model loading, raw-bytes per-message schema validation, `transactions.DLT` dead-letter routing, vectorized micro-batch XGBoost scoring, graceful `SIGTERM`/`SIGINT` shutdown, structured JSON logging, lightweight stdlib `/metrics` + `/health` HTTP probes, and OpenTelemetry trace propagation.
 - `docker-compose.yml`: Local infrastructure stack for PostgreSQL 15, Redis, Kafka, Prometheus, Grafana, MLflow Tracking Server, Jaeger (OTLP tracing), and the `ai-worker` container.
 
 ## Tech Stack
@@ -138,8 +138,8 @@ cd sentinal_backend
 ```bash
 cd sentinal_ml
 uv sync
-uv run ruff check src/core src/services src/worker.py tests/test_worker_resilience.py
-uv run mypy src/core src/services src/worker.py tests/test_worker_resilience.py
+uv run ruff check .
+uv run mypy src
 uv run python -m unittest discover -s tests -p "test_*.py" -v
 ```
 

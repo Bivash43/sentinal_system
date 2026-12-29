@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import logging
 import threading
@@ -609,6 +610,82 @@ class TestJsonLogFormatter(unittest.TestCase):
         self.assertEqual(parsed["event"], "batch_processed")
         self.assertEqual(parsed["valid_count"], 12)
         self.assertIn("timestamp", parsed)
+
+
+class TestOptionACleanupAndWeek1Contract(unittest.TestCase):
+    def test_unused_fastapi_layer_and_dependencies_are_removed(self) -> None:
+        self.assertIsNone(importlib.util.find_spec("src.main"))
+        self.assertIsNone(importlib.util.find_spec("src.api"))
+        self.assertIsNone(importlib.util.find_spec("fastapi"))
+        self.assertIsNone(importlib.util.find_spec("prometheus_fastapi_instrumentator"))
+        self.assertIsNone(importlib.util.find_spec("pydantic"))
+
+    def test_backend_transaction_json_to_fraud_result_wire_contract(self) -> None:
+        # Matches Jackson JSON serialization of sentinal_backend's Transaction entity
+        java_transaction_payload = json.dumps(
+            {
+                "id": "2c8ec16c-3a2d-4d93-b5c1-ef66fcff89b5",
+                "cardNumber": "4111111111111111",
+                "userId": "user-admin-1",
+                "amount": 1250.0,
+                "currency": "USD",
+                "merchantId": "M_8821",
+                "features": _valid_features(0.15),
+                "status": "PENDING",
+                "failureReason": None,
+                "createdAt": "2026-12-27T23:30:00",
+                "version": 0,
+            }
+        ).encode("utf-8")
+
+        tp = FakeTopicPartition("transactions", 5)
+        msg = FakeKafkaMessage(
+            topic="transactions",
+            partition=5,
+            offset=100,
+            key=b"4111111111111111",
+            value=java_transaction_payload,
+            headers=[("traceparent", b"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")],
+        )
+
+        model = FakeXGBModel(predictions=[1], probabilities=[[0.07, 0.93]])
+        pred = FraudPredictor(
+            max_retries=1,
+            initial_backoff_seconds=0.0,
+            max_backoff_seconds=0.0,
+            model_loader=lambda _uri: model,
+        )
+        pred.ensure_loaded()
+        consumer = FakeConsumer()
+        producer = FakeProducer()
+
+        ok = process_batch(
+            msg_pack={tp: [msg]},
+            consumer=consumer,
+            producer=producer,
+            predictor_instance=pred,
+            results_topic="fraud_results",
+            dlt_topic="transactions.DLT",
+            produce_timeout_seconds=5.0,
+        )
+
+        self.assertTrue(ok)
+        self.assertEqual(len(producer.sent), 1)
+        result_record = producer.sent[0]
+        self.assertEqual(result_record["topic"], "fraud_results")
+        self.assertEqual(result_record["key"], b"4111111111111111")
+
+        # Verify FraudResultEvent wire contract consumed by Spring FraudResultConsumer
+        result_body = json.loads(result_record["value"].decode("utf-8"))
+        self.assertEqual(set(result_body.keys()), {"transactionId", "is_fraud", "confidence"})
+        self.assertEqual(result_body["transactionId"], "2c8ec16c-3a2d-4d93-b5c1-ef66fcff89b5")
+        self.assertIn(result_body["is_fraud"], (0, 1))
+        self.assertGreaterEqual(result_body["confidence"], 0.0)
+        self.assertLessEqual(result_body["confidence"], 1.0)
+
+        header_map = {k: v.decode("utf-8") for k, v in result_record["headers"]}
+        self.assertIn("traceparent", header_map)
+        self.assertIn("4bf92f3577b34da6a3ce929d0e0e4736", header_map["traceparent"])
 
 
 if __name__ == "__main__":
