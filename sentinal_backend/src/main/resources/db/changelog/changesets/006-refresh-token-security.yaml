@@ -1,0 +1,28 @@
+databaseChangeLog:
+  - changeSet:
+      id: 006-refresh-token-security
+      author: Bivash
+      changes:
+        - delete:
+            tableName: refresh_tokens
+        - renameColumn:
+            tableName: refresh_tokens
+            oldColumnName: token
+            newColumnName: token_hash
+            columnDataType: VARCHAR(255)
+        - modifyDataType:
+            tableName: refresh_tokens
+            columnName: token_hash
+            newDataType: VARCHAR(64)
+        - createIndex:
+            indexName: idx_refresh_tokens_expiry_date
+            tableName: refresh_tokens
+            columns:
+              - column:
+                  name: expiry_date
+        - createIndex:
+            indexName: idx_refresh_tokens_user_id
+            tableName: refresh_tokens
+            columns:
+              - column:
+                  name: user_id
