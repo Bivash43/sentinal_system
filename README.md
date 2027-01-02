@@ -14,7 +14,7 @@ Event-driven fraud detection pipeline built with a Spring Boot REST API, Apache 
 - **Event-Driven Microservices:** Decouples fast HTTP transaction ingestion from asynchronous ML inference via Kafka (`32` partitions).
 - **Hybrid Fraud Detection:** Combines real-time Redis velocity rules (protected by a Resilience4j circuit breaker) with vectorized XGBoost scoring.
 - **Reliable Messaging:** Uses a Transactional Outbox with broker-confirmed Kafka publishing (`acks=all`), bounded batch polling, retry caps, ShedLock distributed locking, idempotent result consumption, and a Dead Letter Queue (`.DLT`).
-- **Security & RBAC:** Stateless JWT access tokens (`15m`), stateful rotating refresh tokens (`7d`), role-based access control, and structured 403 audit logging.
+- **Security & RBAC:** Stateless JWT access tokens (`15m`), SHA-256 hashed rotating refresh tokens (`7d`) with atomic rotation and scheduled expired-token cleanup, real-time disabled/deleted account enforcement, Redis-backed login/refresh rate limiting (`429` + `Retry-After`), role-based access control, and structured 403 audit logging.
 - **Observability & MLOps:** End-to-end OpenTelemetry traces in Jaeger (across Java -> Kafka -> Python), Prometheus metrics + Grafana dashboards, and MLflow model registry integration.
 
 ## Table of Contents
@@ -299,7 +299,7 @@ Configured via `sentinal_backend/src/main/resources/application.properties` or e
 - **Database:** `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`
 - **Kafka:** `KAFKA_BOOTSTRAP_SERVERS`
 - **Redis:** `REDIS_HOST`, `REDIS_PORT`
-- **Security:** `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` *(replace all default secrets before deploying)*
+- **Security & Auth Rate Limiting:** `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` *(replace all default secrets before deploying)*, `AUTH_RATE_LIMIT_ENABLED` (`true`), `AUTH_RATE_LIMIT_LOGIN_MAX` (`10`), `AUTH_RATE_LIMIT_LOGIN_USER_MAX` (`20`), `AUTH_RATE_LIMIT_LOGIN_WINDOW_SECONDS` (`60`), `AUTH_RATE_LIMIT_REFRESH_MAX` (`20`), `AUTH_RATE_LIMIT_REFRESH_WINDOW_SECONDS` (`60`), `AUTH_RATE_LIMIT_TRUST_FORWARDED_FOR` (`false`), `AUTH_RATE_LIMIT_FAIL_CLOSED` (`false`)
 - **Outbox & ShedLock:** `OUTBOX_BATCH_SIZE` (`50`), `OUTBOX_MAX_RETRIES` (`5`), `OUTBOX_KAFKA_SEND_TIMEOUT_SECONDS` (`5`), `OUTBOX_RETENTION_DAYS` (`7`)
 - **Velocity & Circuit Breaker:** `velocity.limit.*`, `resilience4j.circuitbreaker.*`
 - **Tracing:** `management.otlp.tracing.endpoint` (default `http://127.0.0.1:4318/v1/traces`)
@@ -356,6 +356,8 @@ This project uses **GitHub Actions** (`.github/workflows/backend-ci.yml`) on eve
   - `sentinal_outbox_events_failed_total` (`reason=max_retries_exceeded|missing_transaction`)
   - `sentinal_kafka_dlt_messages_total` (`original_topic`, `exception`)
   - `sentinal_velocity_checks_total` (`outcome=allowed|exceeded|bypassed`)
+  - `sentinal_auth_rate_limit_checks_total` (`endpoint=login|refresh`, `outcome=allowed|blocked|bypassed`)
+  - `sentinal_auth_refresh_tokens_cleaned_total`
 - **Key custom metrics (ML Worker):**
   - `sentinal_ml_messages_consumed_total` (`status=valid|invalid`)
   - `sentinal_ml_predictions_total` (`prediction=fraud|legitimate`)

@@ -9,3 +9,5 @@ databaseChangeLog:
       file: db/changelog/changesets/004-outbox-reliability.yaml
   - include:
       file: db/changelog/changesets/005-transaction-optimistic-locking.yaml
+  - include:
+      file: db/changelog/changesets/006-refresh-token-security.yaml

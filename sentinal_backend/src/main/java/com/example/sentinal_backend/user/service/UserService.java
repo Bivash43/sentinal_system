@@ -1,5 +1,6 @@
 package com.example.sentinal_backend.user.service;
 
+import com.example.sentinal_backend.auth.repository.RefreshTokenRepository;
 import com.example.sentinal_backend.user.dto.request.UserCreateRequest;
 import com.example.sentinal_backend.user.dto.request.UserUpdateRequest;
 import com.example.sentinal_backend.user.dto.response.UserResponse;
@@ -19,6 +20,7 @@ import java.util.List;
 public class UserService {
 
     private final AppUserRepository appUserRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Transactional
@@ -63,6 +65,9 @@ public class UserService {
         }
         if (request.getEnabled() != null) {
             user.setEnabled(request.getEnabled());
+            if (!request.getEnabled()) {
+                refreshTokenRepository.deleteByUser(user);
+            }
         }
         return toResponse(appUserRepository.save(user));
     }
